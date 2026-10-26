@@ -49,10 +49,6 @@ EN = {
     "Verificar após gravar": "Verify after write",
     "Desproteger automaticamente": "Unprotect automatically",
     "Ler duas vezes e comparar (detecta mau contato)": "Read twice and compare (detects bad contact)",
-    "Gravação turbo (libusb, conferida)": "Turbo write (libusb, verified)",
-    "Grava várias páginas por vez sem consultar o chip a cada página e confere cada lote; páginas que falharem são regravadas do jeito normal.\nSó funciona no driver libusb.":
-        "Writes several pages at once without polling the chip after each page, and checks every batch; "
-        "failed pages are rewritten the normal way.\nlibusb driver only.",
     "Backup do chip antes de gravar": "Back up the chip before writing",
     "Lê e salva o conteúdo atual do chip numa pasta escolhida por você antes de cada gravação.":
         "Reads and saves the current chip contents to a folder you choose before every write.",
@@ -94,10 +90,6 @@ EN = {
     "só a região {name} ({n} bytes)": "only the {name} region ({n} bytes)",
     "{n} bytes": "{n} bytes",
     "Comparar com": "Compare with",
-    "Incluir teste de GRAVAÇÃO?\n\nSim: grava numa área de 64 KiB no fim do chip, comparando o modo normal com o turbo. O conteúdo original dessa área é copiado antes e restaurado e conferido no final.\nNão: mede só a leitura.":
-        "Include a WRITE test?\n\nYes: writes to a 64 KiB area at the end of the chip, comparing normal and "
-        "turbo modes. The original contents of that area are copied first, then restored and verified at the end.\n"
-        "No: measures reading only.",
     "Benchmark": "Benchmark",
     "Benchmark: ": "Benchmark: ",
     "Reinicie o programa para mudar o idioma.\nRestart the program to change the language.":
@@ -183,7 +175,6 @@ EN = {
         "The two reads did not match: there is a bad contact. Do not use this dump.",
     "Leitura dupla conferida: as duas leituras são idênticas.": "Double read checked: both reads are identical.",
     "Backup antes de gravar": "Backup before write",
-    "Turbo: {n} página(s) precisaram ser regravadas (conferidas).": "Turbo: {n} page(s) had to be rewritten (verified).",
     "Arquivo aberto: {p} ({n} bytes, CRC32 {c})": "File opened: {p} ({n} bytes, CRC32 {c})",
     "Atenção: o arquivo tem {a} bytes e a memória selecionada {b} bytes.":
         "Note: the file has {a} bytes and the selected memory {b} bytes.",
@@ -288,7 +279,7 @@ EN = {
     "Tamanhos diferentes": "Different sizes",
     "Os arquivos precisam ter o mesmo tamanho. Se a BIOS nova é um .CAP, remova o cabeçalho primeiro (Ferramentas → Remover cabeçalho .CAP).":
         "Both files must have the same size. If the new BIOS is a .CAP, remove the header first "
-        "(Tools → Remove .CAP header).",
+        "(Tools → Extract BIOS from .CAP file).",
     "A BIOS nova não tem espaço para a chave; anote-a para ativar o Windows manualmente.":
         "The new BIOS has no room for the key; write it down to activate Windows manually.",
     "Já é igual.": "Already identical.",
@@ -383,4 +374,44 @@ EN = {
     "A regra USB não foi instalada.": "The USB rule was not installed.",
     "Nada para gravar: o chip já tinha exatamente esse conteúdo.": "Nothing to write: the chip already had exactly this content.",
     "O chip já tinha esse conteúdo — nada precisou ser gravado.": "The chip already had this content — nothing needed to be written.",
+    "Abra o arquivo .CAP primeiro.": "Open the .CAP file first.",
+    "Remover cabeçalho .CAP: {w}": "Remove .CAP header: {w}",
+    "Agora o buffer tem {n} bytes.": "The buffer now has {n} bytes.",
+    "Incluir teste de GRAVAÇÃO?\n\nSim: grava numa área de 64 KiB no fim do chip para medir a velocidade. O conteúdo original dessa área é copiado antes e restaurado e conferido no final.\nNão: mede só a leitura.":
+        "Include a WRITE test?\n\nYes: writes to a 64 KiB area at the end of the chip to measure the speed. The original contents of that area are copied first, then restored and verified at the end.\nNo: measures reading only.",
+    'Extrair BIOS de arquivo .CAP…': 'Extract BIOS from .CAP file…',
+    'Extrair BIOS de arquivo .CAP': 'Extract BIOS from .CAP file',
+    'Nenhum arquivo aberto.': 'No file open.',
+    'Abrir .CAP…': 'Open .CAP…',
+    'Abrir .CAP': 'Open .CAP',
+    'Automático (pelo cabeçalho do arquivo)': 'Automatic (from the file header)',
+    'Memória selecionada — {c}': 'Selected memory — {c}',
+    'Tamanho da BIOS:': 'BIOS size:',
+    'Onde a BIOS começa dentro do arquivo. Normalmente é detectado sozinho; altere só se souber o valor.': 'Where the BIOS starts inside the file. Normally detected automatically; change it only if you know the value.',
+    'Início da BIOS:': 'BIOS start:',
+    'Salvar BIOS como…': 'Save BIOS as…',
+    'Abrir no buffer': 'Open in buffer',
+    'Coloca a BIOS limpa no buffer para gravar no chip.': 'Puts the clean BIOS in the buffer to write it to the chip.',
+    'Atualizações de BIOS': 'BIOS updates',
+    'Todos': 'All',
+    '(buffer atual)': '(current buffer)',
+    'Cabeçalho: <b>{n}</b>, {h} bytes. BIOS declarada: {s}.': 'Header: <b>{n}</b>, {h} bytes. Declared BIOS: {s}.',
+    '{t} bytes depois da imagem.': '{t} bytes after the image.',
+    'Nenhum cabeçalho de cápsula conhecido no início do arquivo; vou procurar a BIOS pelos tamanhos comuns.': 'No known capsule header at the start of the file; searching for the BIOS using common sizes.',
+    'Início inválido. Use decimal ou hex (ex.: 0x800).': 'Invalid start. Use decimal or hex (e.g. 0x800).',
+    'O início está fora do arquivo.': 'The start is outside the file.',
+    'A partir de 0x{o:X} o arquivo não tem {s}.': 'From 0x{o:X} the file does not have {s}.',
+    'Início definido manualmente em 0x{o:X}.': 'Start set manually at 0x{o:X}.',
+    'Abra o arquivo .CAP da atualização (site do fabricante) para gerar a BIOS que vai no chip.': "Open the update .CAP file (from the manufacturer's site) to generate the BIOS that goes into the chip.",
+    'a memória selecionada': 'the selected memory',
+    'o tamanho escolhido': 'the chosen size',
+    'A memória selecionada tem {c}; esta BIOS não serve para ela.': 'The selected memory has {c}; this BIOS does not fit it.',
+    'de 0x{a:X} até 0x{b:X} do arquivo.': 'from 0x{a:X} to 0x{b:X} of the file.',
+    'Tente outro tamanho ou informe o início manualmente.': 'Try another size or enter the start manually.',
+    'Salvar BIOS como': 'Save BIOS as',
+    'Escolha outro nome: não vou sobrescrever o .CAP original.': 'Choose another name: the original .CAP will not be overwritten.',
+    'BIOS salva em:\n{p}\n\n{n}': 'BIOS saved to:\n{p}\n\n{n}',
+    'BIOS extraída de {f}: {w} Agora o buffer tem {n} bytes.': 'BIOS extracted from {f}: {w} The buffer now has {n} bytes.',
+    'BIOS limpa salva em {p} ({n} bytes, CRC32 {c}).': 'Clean BIOS saved to {p} ({n} bytes, CRC32 {c}).',
+    "Se souber onde a BIOS começa, informe o início manualmente.": "If you know where the BIOS starts, enter the start manually.",
 }

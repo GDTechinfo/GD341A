@@ -34,7 +34,6 @@ def _is_timeout(exc: Exception) -> bool:
 class LibusbBackend(Backend):
     name = "libusb"
     max_spi_read = 16384
-    supports_turbo = True
     max_i2c_write = P.I2C_MAX_WRITE
     max_i2c_read = P.I2C_MAX_READ
 
@@ -198,27 +197,6 @@ class LibusbBackend(Backend):
         finally:
             self._write(P.cs_release())
         return P.rev(raw[len(write):])
-
-    def spi_program_pages(self, pages, op: int, addr_len: int, delay_us: int):
-        """Grava várias páginas em fila (sem consultar o status). Quem chama confere depois."""
-        writes, expect = P.turbo_program_writes(pages, op, addr_len, delay_us)
-        err: list[Exception] = []
-
-        def writer():
-            try:
-                for w in writes:
-                    self._write(w, timeout_ms=5000)
-            except Exception as e:
-                err.append(e)
-
-        t = threading.Thread(target=writer, daemon=True)
-        t.start()
-        try:
-            self._read_exact(expect, timeout_s=5 + len(pages) * 0.02)
-        finally:
-            t.join(10)
-        if err:
-            raise err[0]
 
     # --------------------------------------------------------------- I2C
     def set_i2c_speed(self, khz: int):

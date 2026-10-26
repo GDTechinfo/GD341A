@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 0.2.7
+- Nova janela **Ferramentas → Extrair BIOS de arquivo .CAP**: abre o .CAP, mostra o cabeçalho, o tamanho e se a imagem parece uma BIOS (descritor Intel, placa AMD, volumes UEFI), e salva a BIOS limpa como arquivo novo ou abre no buffer.
+- O tamanho da BIOS é sempre detectado automaticamente pelo cabeçalho; o início pode ser ajustado manualmente e o resultado é recalculado na hora.
+
+## 0.2.6
+- Corrige a remoção do cabeçalho .CAP: agora lê a posição da imagem nas cápsulas AMI (ASUS), aceita cápsulas assinadas (com assinatura no fim) e BIOS de placas AMD, e funciona mesmo sem memória selecionada.
+- Quando não é possível remover o cabeçalho, o programa explica o motivo (tamanho do chip diferente, arquivo menor que o chip etc.).
+- Removida a gravação turbo, que não funcionava de forma confiável. O benchmark agora mede leitura e gravação.
+
 ## 0.2.5
 - Corrige a atualização do banco de chips a partir do flashrom, que mudou o formato dos arquivos em 22/10/2026 (tamanhos e tensões agora como apelidos `SIZE_8MiB`, `MV_3600`). O conversor passou a entender esses apelidos de forma genérica.
 

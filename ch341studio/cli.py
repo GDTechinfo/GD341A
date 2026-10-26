@@ -66,7 +66,6 @@ def build_parser():
     w.add_argument("--full", action="store_true", help="apaga tudo e grava tudo (sem modo inteligente)")
     w.add_argument("--no-verify", action="store_true")
     w.add_argument("--unprotect", action="store_true", help="remove a proteção automaticamente")
-    w.add_argument("--turbo", action="store_true", help="gravação turbo (só libusb; conferida)")
     v = sub.add_parser("verify", help="compara a memória com um arquivo")
     v.add_argument("file")
     e = sub.add_parser("erase", help="apaga a memória inteira")
@@ -180,7 +179,6 @@ def main(argv=None):
             if args.i2c:
                 vr = dev.write(data, verify=not args.no_verify)
             else:
-                dev.turbo = args.turbo
                 stats, vr = dev.write(data, smart=not args.full, verify=not args.no_verify,
                                       auto_unprotect=args.unprotect)
                 bar.end()

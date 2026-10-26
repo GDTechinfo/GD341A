@@ -630,3 +630,238 @@ class SearchDialog(QDialog):
         if 0 <= self.current < len(self.matches):
             from PySide6.QtWidgets import QApplication
             QApplication.clipboard().setText(self.matches[self.current].context.strip())
+
+
+# =================================================================== .CAP
+def _size_txt(n: int) -> str:
+    mib = n / (1024 * 1024)
+    s = (f"{mib:g} MiB" if n >= 1024 * 1024 else f"{n / 1024:g} KiB").replace(".", ",")
+    return f"{n:,}".replace(",", ".") + f" bytes ({s})"
+
+
+class CapsuleDialog(QDialog):
+    """Abre um .CAP (ou .FD / atualização com cabeçalho), mostra o que há dentro e
+    gera a BIOS limpa: salvar como arquivo novo ou abrir no buffer."""
+
+    def __init__(self, parent, chip_size=None, chip_label="", data=None, path="",
+                 lastdir="", on_load=None, on_saved=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Extrair BIOS de arquivo .CAP"))
+        self.resize(640, 460)
+        self.chip_size = chip_size
+        self.lastdir = lastdir
+        self.on_load = on_load
+        self.on_saved = on_saved
+        self.data = b""
+        self.path = ""
+        self.result = None          # (imagem, explicação)
+        self._setting = False
+        self._manual = False
+
+        v = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.lbl_file = QLabel(tr("Nenhum arquivo aberto."))
+        self.lbl_file.setWordWrap(True)
+        b_open = QPushButton(tr("Abrir .CAP…"))
+        b_open.setObjectName("primary")
+        b_open.clicked.connect(lambda: self.pick())
+        top.addWidget(self.lbl_file, 1)
+        top.addWidget(b_open)
+        v.addLayout(top)
+
+        self.lbl_info = QLabel("")
+        self.lbl_info.setWordWrap(True)
+        self.lbl_info.setTextFormat(Qt.TextFormat.RichText)
+        v.addWidget(self.lbl_info)
+
+        form = QFormLayout()
+        orow = QHBoxLayout()
+        self.ed_off = QLineEdit()
+        self.ed_off.setPlaceholderText("0x800")
+        self.ed_off.setToolTip(tr("Onde a BIOS começa dentro do arquivo. Normalmente é detectado "
+                                  "sozinho; altere só se souber o valor."))
+        self.ed_off.textChanged.connect(lambda t: self._off_changed())
+        b_det = QPushButton(tr("Detectar"))
+        b_det.clicked.connect(lambda: self.detect())
+        orow.addWidget(self.ed_off, 1)
+        orow.addWidget(b_det)
+        ow = QWidget()
+        ow.setLayout(orow)
+        form.addRow(tr("Início da BIOS:"), ow)
+        v.addLayout(form)
+
+        self.lbl_res = QLabel("")
+        self.lbl_res.setWordWrap(True)
+        self.lbl_res.setTextFormat(Qt.TextFormat.RichText)
+        v.addWidget(self.lbl_res, 1)
+
+        brow = QHBoxLayout()
+        self.b_save = QPushButton(tr("Salvar BIOS como…"))
+        self.b_save.setObjectName("primary")
+        self.b_save.clicked.connect(lambda: self.save())
+        self.b_load = QPushButton(tr("Abrir no buffer"))
+        self.b_load.setToolTip(tr("Coloca a BIOS limpa no buffer para gravar no chip."))
+        self.b_load.clicked.connect(lambda: self.load())
+        b_close = QPushButton(tr("Fechar"))
+        b_close.clicked.connect(lambda: self.reject())
+        brow.addStretch(1)
+        for b in (self.b_save, self.b_load, b_close):
+            brow.addWidget(b)
+        v.addLayout(brow)
+
+        if data:
+            self.set_data(bytes(data), path)
+        else:
+            self._update()
+
+    # ------------------------------------------------------------ arquivo
+    def pick(self, path: str | None = None):
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(
+                self, tr("Abrir .CAP"), self.lastdir,
+                tr("Atualizações de BIOS") + " (*.cap *.CAP *.fd *.bin *.rom *.img);;" + tr("Todos") + " (*)")
+        if not path:
+            return False
+        try:
+            data = fileio.load_file(path)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, self.windowTitle(), tr("Não foi possível abrir: {e}", e=e))
+            return False
+        self.lastdir = os.path.dirname(path)
+        self.set_data(data, path)
+        return True
+
+    def set_data(self, data: bytes, path: str = ""):
+        self.data = bytes(data)
+        self.path = path or ""
+        name = os.path.basename(self.path) if self.path else tr("(buffer atual)")
+        self.lbl_file.setText(f"<b>{_html_escape(name)}</b> — {_size_txt(len(self.data))}")
+        info = intel.capsule_info(self.data)
+        if info:
+            trailer = len(self.data) - info.offset - info.image_size
+            txt = tr("Cabeçalho: <b>{n}</b>, {h} bytes. BIOS declarada: {s}.",
+                     n=_html_escape(info.name), h=info.offset, s=_size_txt(info.image_size))
+            if trailer > 0:
+                txt += " " + tr("{t} bytes depois da imagem.", t=trailer)
+        else:
+            txt = tr("Nenhum cabeçalho de cápsula conhecido no início do arquivo; vou procurar a BIOS "
+                     "pelos tamanhos comuns.")
+        self.lbl_info.setText(txt)
+        self.detect()
+
+    # ------------------------------------------------------------ cálculo
+    def _auto_plan(self):
+        """Tamanho sempre automático: pelo cabeçalho do arquivo; se não houver cabeçalho
+        conhecido, tenta pelo tamanho da memória selecionada."""
+        plan = intel.plan_capsule(self.data, None)
+        if not plan and self.chip_size:
+            plan = intel.plan_capsule(self.data, self.chip_size)
+        return plan
+
+    def _off_changed(self):
+        if not self._setting:
+            self._manual = True
+            self._update()
+
+    def _set_off(self, off: int | None):
+        self._setting = True
+        self.ed_off.setText("" if off is None else f"0x{off:X}")
+        self._setting = False
+
+    def detect(self):
+        """Volta para o início detectado automaticamente."""
+        self._manual = False
+        plan = self._auto_plan() if self.data else None
+        self._set_off(plan[0] if plan else None)
+        self._update(plan)
+
+    def _manual_plan(self):
+        try:
+            off = int(self.ed_off.text().strip(), 0)
+        except ValueError:
+            return None, tr("Início inválido. Use decimal ou hex (ex.: 0x800).")
+        if not 0 <= off < len(self.data):
+            return None, tr("O início está fora do arquivo.")
+        info = intel.capsule_info(self.data)
+        avail = len(self.data) - off
+        if self.chip_size and self.chip_size <= avail:
+            size = self.chip_size
+        else:
+            size = min(info.image_size if info and info.offset == off else avail, avail)
+            p2 = 1 << (size.bit_length() - 1) if size > 0 else 0
+            if p2 != size and size - p2 <= intel.MAX_TRAILER:
+                size = p2
+        return (off, size, tr("Início definido manualmente em 0x{o:X}.", o=off)), ""
+
+    def _update(self, plan=None):
+        self.result = None
+        err = ""
+        if not self.data:
+            self.lbl_res.setText(tr("Abra o arquivo .CAP da atualização (site do fabricante) para "
+                                    "gerar a BIOS que vai no chip."))
+        else:
+            if self._manual:
+                plan, err = self._manual_plan()
+            elif plan is None:
+                err = intel.explain_capsule(self.data, self.chip_size)
+            if plan:
+                off, size, why = plan
+                img = self.data[off:off + size]
+                ok, desc = intel.describe_image(img)
+                self.result = (img, why)
+                color = C["ok"] if ok else C["warn"]
+                icon = "✔" if ok else "⚠"
+                size_warn = ""
+                if self.chip_size and size != self.chip_size:
+                    size_warn = ("<br>" + f'<span style="color:{C["warn"]}">⚠ ' +
+                                 tr("A memória selecionada tem {c}; esta BIOS não serve para ela.",
+                                    c=_size_txt(self.chip_size)) + "</span>")
+                self.lbl_res.setText(
+                    f"<b>{tr('Resultado')}:</b> {_size_txt(size)}, "
+                    + tr("de 0x{a:X} até 0x{b:X} do arquivo.", a=off, b=off + size - 1)
+                    + f"<br>CRC32 {fileio.crc32(img):08X}"
+                    + f'<br><span style="color:{color}">{icon} {_html_escape(tr(desc))}</span>'
+                    + size_warn
+                    + f'<br><span style="color:{C["muted"]}">{_html_escape(tr(why))}</span>')
+            else:
+                self.lbl_res.setText(f'<span style="color:{C["danger"]}">✖ {_html_escape(tr(err))}</span>'
+                                     + "<br>" + tr("Se souber onde a BIOS começa, informe o início manualmente."))
+        self.b_save.setEnabled(self.result is not None)
+        self.b_load.setEnabled(self.result is not None and self.on_load is not None)
+
+    # ------------------------------------------------------------ saída
+    def _default_name(self) -> str:
+        base = os.path.splitext(os.path.basename(self.path))[0] if self.path else "bios"
+        folder = os.path.dirname(self.path) if self.path else self.lastdir
+        return os.path.join(folder or "", base + "_limpa.bin")
+
+    def save(self, path: str | None = None):
+        if not self.result:
+            return None
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, tr("Salvar BIOS como"), self._default_name(),
+                                                  "BIN (*.bin);;ROM (*.rom);;" + tr("Todos") + " (*)")
+        if not path:
+            return None
+        if not os.path.splitext(path)[1]:
+            path += ".bin"
+        if self.path and os.path.abspath(path) == os.path.abspath(self.path):
+            QMessageBox.warning(self, self.windowTitle(),
+                                tr("Escolha outro nome: não vou sobrescrever o .CAP original."))
+            return None
+        try:
+            fileio.save_file(path, self.result[0])
+        except OSError as e:
+            QMessageBox.warning(self, self.windowTitle(), tr("Não foi possível salvar: {e}", e=e))
+            return None
+        self.lastdir = os.path.dirname(path)
+        if self.on_saved:
+            self.on_saved(path, self.result[0], self.result[1])
+        QMessageBox.information(self, self.windowTitle(),
+                                tr("BIOS salva em:\n{p}\n\n{n}", p=path, n=_size_txt(len(self.result[0]))))
+        return path
+
+    def load(self):
+        if self.result and self.on_load:
+            self.on_load(self.result[0], self.result[1], self.path)
+            self.accept()

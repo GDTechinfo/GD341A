@@ -111,7 +111,7 @@ def analyze(original: bytes, target: bytes) -> list[Item]:
     if len(original) != len(target):
         items.append(Item("size", "Tamanhos diferentes", f"{len(original)} bytes", f"{len(target)} bytes",
                           "Os arquivos precisam ter o mesmo tamanho. Se a BIOS nova é um .CAP, remova "
-                          "o cabeçalho primeiro (Ferramentas → Remover cabeçalho .CAP).", available=False))
+                          "o cabeçalho primeiro (Ferramentas → Extrair BIOS de arquivo .CAP).", available=False))
         return items
 
     # 1) GbE (MAC da rede) — Intel

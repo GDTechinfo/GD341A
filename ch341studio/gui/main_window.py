@@ -378,11 +378,6 @@ class MainWindow(QMainWindow):
         self.ck_unprot = QCheckBox(tr("Desproteger automaticamente"))
         self.ck_double = QCheckBox(tr("Ler duas vezes e comparar (detecta mau contato)"))
         self.ck_double.setChecked(True)
-        self.ck_turbo = QCheckBox(tr("Gravação turbo (libusb, conferida)"))
-        self.ck_turbo.setChecked(True)
-        self.ck_turbo.setToolTip(tr("Grava várias páginas por vez sem consultar o chip a cada página e "
-                                 "confere cada lote; páginas que falharem são regravadas do jeito normal.\n"
-                                 "Só funciona no driver libusb."))
         self.ck_alerts = QCheckBox(tr("Avisar quando terminar (janela no centro da tela)"))
         self.ck_alerts.setChecked(True)
         self.ck_alerts.setToolTip(tr("Mostra uma janela de aviso ao terminar de ler, gravar, verificar, "
@@ -390,7 +385,7 @@ class MainWindow(QMainWindow):
         self.ck_backup_write = QCheckBox(tr("Backup do chip antes de gravar"))
         self.ck_backup_write.setToolTip(tr("Lê e salva o conteúdo atual do chip numa pasta escolhida por você "
                                         "antes de cada gravação."))
-        for w in (self.ck_smart, self.ck_verify, self.ck_unprot, self.ck_double, self.ck_turbo,
+        for w in (self.ck_smart, self.ck_verify, self.ck_unprot, self.ck_double,
                   self.ck_backup_write, self.ck_alerts):
             v.addWidget(w)
         self.ed_job = QLineEdit()
@@ -437,7 +432,7 @@ class MainWindow(QMainWindow):
                 ("analyze", "Analisar dump (saúde e conteúdo)", self.tool_analyze),
                 (None, None, None),
                 ("regions", "Regiões Intel (BIOS / ME / GbE)…", self.tool_regions),
-                ("cap", "Remover cabeçalho .CAP", self.tool_strip_cap),
+                ("cap", "Extrair BIOS de arquivo .CAP…", self.tool_strip_cap),
                 ("transplant", "Transplante de dados da placa…", self.tool_transplant),
                 (None, None, None),
                 ("edid", "Editor de EDID…", self.tool_edid),
@@ -503,7 +498,7 @@ class MainWindow(QMainWindow):
         self._fit_side_panel(keep_user_width=True)
         self._last_chip = s.value("chip", "")
         self.ck_autoupd.setChecked(s.value("autoupd", True, type=bool))
-        for ck, key in ((self.ck_double, "double"), (self.ck_turbo, "turbo"),
+        for ck, key in ((self.ck_double, "double"),
                         (self.ck_backup_write, "backup_write"), (self.ck_alerts, "alerts")):
             ck.setChecked(s.value(key, ck.isChecked(), type=bool))
 
@@ -523,7 +518,6 @@ class MainWindow(QMainWindow):
         s.setValue("unprot", self.ck_unprot.isChecked())
         s.setValue("autoupd", self.ck_autoupd.isChecked())
         s.setValue("double", self.ck_double.isChecked())
-        s.setValue("turbo", self.ck_turbo.isChecked())
         s.setValue("backup_write", self.ck_backup_write.isChecked())
         s.setValue("alerts", self.ck_alerts.isChecked())
         s.setValue("geometry", self.saveGeometry())
@@ -883,7 +877,6 @@ class MainWindow(QMainWindow):
     def _spi(self, w, chip=None):
         f = SpiFlash(self.backend, chip if chip is not None else self.chip,
                      progress=w.report, cancel=w.is_cancelled, log=w.log.emit)
-        f.turbo = self.ck_turbo.isChecked()
         return f
 
     def _eeprom(self, w):
@@ -1087,12 +1080,12 @@ class MainWindow(QMainWindow):
             if self.mode == MODE_SPI:
                 f = self._spi(w)
                 stats, vr = f.write(data, addr=addr, smart=smart, verify=verify, auto_unprotect=unprot)
-                return stats, vr, backup_path, f.turbo_retries
+                return stats, vr, backup_path
             self.backend.set_i2c_speed(speed)
-            return None, self._eeprom(w).write(data, verify=verify), backup_path, 0
+            return None, self._eeprom(w).write(data, verify=verify), backup_path
 
         def done(res):
-            stats, vr, backup_path, retries = res
+            stats, vr, backup_path = res
             if backup_path:
                 self.log(tr("Backup do conteúdo anterior salvo em {p}", p=backup_path), "muted")
             if stats and not (stats.erased_sectors or stats.erased_blocks or stats.programmed_pages):
@@ -1101,9 +1094,6 @@ class MainWindow(QMainWindow):
             elif stats:
                 self.log(tr("Gravação concluída: {s} setor(es) e {b} bloco(s) apagados, {p} página(s) gravadas.",
                             s=stats.erased_sectors, b=stats.erased_blocks, p=stats.programmed_pages), "ok")
-                if retries:
-                    self.log(tr("Turbo: {n} página(s) precisaram ser regravadas (conferidas).", n=retries),
-                             "muted")
             else:
                 self.log(tr("Gravação concluída."), "ok")
             self._report_verify(vr)
@@ -1261,17 +1251,31 @@ class MainWindow(QMainWindow):
         self.op_write(region=region)
 
     def tool_strip_cap(self):
-        if not self.buffer or not self.chip:
-            QMessageBox.information(self, APP_NAME, tr("Abra o arquivo .CAP e selecione a memória primeiro."))
-            return
-        res = intel.strip_capsule(bytes(self.buffer), self.chip.size)
-        if not res:
-            QMessageBox.information(self, APP_NAME,
-                                    tr("Não reconheci um cabeçalho para remover (o arquivo já tem o "
-                                       "tamanho do chip, ou o formato é diferente)."))
-            return
-        self.buffer[:] = res[0]
-        self._buffer_changed(tr(res[1]) + " " + tr("Agora o buffer tem o tamanho do chip."))
+        spi = self.chip if (self.chip and self.mode == MODE_SPI) else None
+        data, path = None, ""
+        if self.buffer:
+            buf = bytes(self.buffer)
+            # se o buffer já é um .CAP (aberto sem remover o cabeçalho), já vem carregado
+            if intel.capsule_info(buf) or (spi and len(buf) > spi.size):
+                data, path = buf, self.file_path or ""
+
+        def on_load(img, why, src):
+            self._set_buffer(img, None, dirty=True)
+            self.log(tr("BIOS extraída de {f}: {w} Agora o buffer tem {n} bytes.",
+                        f=os.path.basename(src) if src else "buffer", w=tr(why), n=_n(len(img))), "ok")
+
+        def on_saved(out, img, why):
+            self.settings.setValue("lastdir", os.path.dirname(out))
+            self.log(tr("BIOS limpa salva em {p} ({n} bytes, CRC32 {c}).",
+                        p=out, n=_n(len(img)), c=f"{fileio.crc32(img):08X}"), "ok")
+            self._hist("Extrair .CAP", img, "ok", file=out)
+
+        self._cap_dlg = tools.CapsuleDialog(
+            self, chip_size=spi.size if spi else None,
+            chip_label=f"{spi.name} ({chipdb.human_size(spi.size)})" if spi else "",
+            data=data, path=path, lastdir=self.settings.value("lastdir", ""),
+            on_load=on_load, on_saved=on_saved)
+        self._cap_dlg.exec()
 
     def tool_compare_map(self):
         if not self.buffer:
@@ -1306,9 +1310,9 @@ class MainWindow(QMainWindow):
             return
         r = QMessageBox.question(
             self, APP_NAME,
-            tr("Incluir teste de GRAVAÇÃO?\n\nSim: grava numa área de 64 KiB no fim do chip, comparando "
-               "o modo normal com o turbo. O conteúdo original dessa área é copiado antes e restaurado "
-               "e conferido no final.\nNão: mede só a leitura."),
+            tr("Incluir teste de GRAVAÇÃO?\n\nSim: grava numa área de 64 KiB no fim do chip para medir a "
+               "velocidade. O conteúdo original dessa área é copiado antes e restaurado e conferido no "
+               "final.\nNão: mede só a leitura."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.No)
         if r == QMessageBox.StandardButton.Cancel:

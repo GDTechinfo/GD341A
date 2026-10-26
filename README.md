@@ -124,7 +124,6 @@ python -m ch341studio status                          # SR1/SR2 e proteção
 python -m ch341studio --i2c 24C02 read eeprom.bin
 python -m ch341studio -b sim read teste.bin           # simulador, sem hardware
 python -m ch341studio chips                           # lista o banco de chips
-python -m ch341studio write bios.bin --turbo          # gravação turbo (libusb)
 python -m ch341studio clip-test                       # estabilidade do contato
 python -m ch341studio benchmark --write               # velocidade (área de teste restaurada)
 python -m ch341studio analyze dump.bin                # saúde, conteúdo e regiões de um arquivo
@@ -148,7 +147,7 @@ Use `-b libusb` ou `-b dll` para forçar um driver.
 **BIOS de notebook e placa-mãe**
 - **Analisar dump:** identifica o conteúdo (Intel com descritor, AMD PSP, AMI Aptio, Insyde, Phoenix, U-Boot, TV MStar, EDID…), mostra o ID e a versão da BIOS e os textos de modelo/versão encontrados.
 - **Regiões Intel:** mostra Descriptor / BIOS / ME / GbE. Dá para extrair uma região, substituí-la por um arquivo e **gravar só uma região** (por exemplo, atualizar a BIOS sem tocar no ME e no MAC).
-- **Remover cabeçalho .CAP:** ao abrir um .CAP maior que o chip, o programa oferece remover o cabeçalho (cápsulas UEFI/AMI, como as da ASUS).
+- **Extrair BIOS de arquivo .CAP** (Ferramentas): abre uma janela própria onde você escolhe o .CAP, vê o cabeçalho encontrado, o tamanho e se a imagem parece uma BIOS, e salva a BIOS limpa como um arquivo novo (o .CAP original não é alterado) ou abre direto no buffer para gravar. O tamanho é detectado automaticamente pelo cabeçalho; se precisar, dá para informar o início manualmente. Ao abrir um .CAP maior que o chip pelo Arquivo → Abrir, o programa também oferece remover o cabeçalho. Funciona com cápsulas UEFI/AMI como as da ASUS (inclusive as assinadas, com assinatura no fim), de placas Intel e AMD. Se não der para remover, o programa explica o motivo (por exemplo, a BIOS do arquivo tem 16 MiB e a memória selecionada tem 8 MiB).
 - **Transplante de dados da placa (assistente):** compara o dump original com a BIOS limpa e lista o que pode ser levado:
   - região GbE (MAC);
   - chave do Windows (tabela MSDM);
@@ -158,8 +157,7 @@ Use `-b libusb` ou `-b dll` para forçar um driver.
   Você marca o que quer. Os itens arriscados (NVRAM) vêm desmarcados. O resultado é salvo num **arquivo novo** e nada é gravado no chip. Também procura textos (como o serial da etiqueta) nos dois arquivos e sugere possíveis seriais.
 
 **Gravação**
-- **Gravação turbo** (libusb): grava em lotes, sem consultar o chip a cada página. Cada lote é conferido; páginas que falharem são regravadas do jeito normal, e a espera aumenta sozinha em chips mais lentos.
-- **Benchmark:** mede leitura e gravação normal × turbo. A gravação usa uma área de 64 KiB no fim do chip, que é copiada antes e restaurada e conferida no final.
+- **Benchmark:** mede a velocidade de leitura e de gravação. A gravação usa uma área de 64 KiB no fim do chip, que é copiada antes e restaurada e conferida no final.
 - **Backup do chip antes de gravar** (opcional, desligado por padrão): salva o conteúdo atual numa pasta escolhida por você.
 
 **Pesquisa e avisos**
@@ -216,7 +214,7 @@ ch341studio/
     libusb_backend.py   driver libusb (escrita e leitura simultâneas para velocidade)
     dll_backend.py      driver CH341DLL oficial (ctypes)
     simulator.py        CH341A + W25Qxx + 24Cxx simulados no nível dos pacotes USB
-  spiflash.py           operações SPI 25xx (inteligente, turbo, 4 bytes, proteção)
+  spiflash.py           operações SPI 25xx (inteligente, 4 bytes, proteção)
   eeprom24.py           operações I2C 24xx
   health.py             detecção de mau contato e dumps suspeitos, teste do clipe
   identify.py           identificação do conteúdo do dump

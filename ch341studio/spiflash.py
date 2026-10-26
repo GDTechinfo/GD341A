@@ -49,11 +49,6 @@ class SpiFlash:
         self.log_cb = log
         self._addr_depth = 0
         self._last_progress = 0.0
-        # gravação turbo: páginas em fila (só libusb), conferidas e repetidas se falharem
-        self.turbo = False
-        self.turbo_delay_us = 1000
-        self.turbo_batch = 16
-        self.turbo_retries = 0
 
     # ------------------------------------------------------------ utilidades
     def log(self, msg: str):
@@ -320,11 +315,6 @@ class SpiFlash:
             i += n
         self._program_pages(pages, stats, stage, len(data))
 
-    def _use_turbo(self) -> bool:
-        chip = self._need_chip()
-        return (self.turbo and getattr(self.b, "supports_turbo", False)
-                and not chip.has("byte_program"))
-
     def _program_one(self, op, a, chunk):
         self.write_enable()
         self.cmd(bytes([op]) + self._addr(a) + chunk)
@@ -334,38 +324,12 @@ class SpiFlash:
         """pages: lista de (endereço, dados, posição_para_progresso)."""
         op = self._op("pp")
         with self._addr_mode():
-            if not self._use_turbo():
-                for a, chunk, pos in pages:
-                    self._program_one(op, a, chunk)
-                    if stats:
-                        stats.programmed_pages += 1
-                    if stage:
-                        self._progress(pos, total, stage)
-                    else:
-                        self._check_cancel()
-                return
-            alen = 4 if self._need_chip().addr4 else 3
-            for k in range(0, len(pages), self.turbo_batch):
-                batch = pages[k:k + self.turbo_batch]
-                self.b.spi_program_pages([(a, c) for a, c, _ in batch], op, alen, self.turbo_delay_us)
-                self.wait_ready(2)
-                # confere o lote de uma vez e regrava do jeito normal o que falhou
-                lo = batch[0][0]
-                hi = batch[-1][0] + len(batch[-1][1])
-                got = self.read(lo, hi - lo, stage=None)
-                failed = [(a, c) for a, c, _ in batch if got[a - lo:a - lo + len(c)] != c]
-                for a, c in failed:
-                    self._program_one(op, a, c)
-                if failed:
-                    self.turbo_retries += len(failed)
-                    if self.turbo_delay_us < 3500:   # chip mais lento: aumenta a espera
-                        self.turbo_delay_us = min(3500, int(self.turbo_delay_us * 1.5))
-                        self.log(f"Turbo: {len(failed)} página(s) regravada(s); espera ajustada "
-                                 f"para {self.turbo_delay_us} µs")
+            for a, chunk, pos in pages:
+                self._program_one(op, a, chunk)
                 if stats:
-                    stats.programmed_pages += len(batch)
+                    stats.programmed_pages += 1
                 if stage:
-                    self._progress(batch[-1][2], total, stage)
+                    self._progress(pos, total, stage)
                 else:
                     self._check_cancel()
 
@@ -448,7 +412,7 @@ class SpiFlash:
                         stats.erased_sectors += 1
                         o = s - s0
                         cur[o:o + chip.sector] = b"\xFF" * chip.sector
-                # programa apenas as páginas diferentes (em lote, para o modo turbo)
+                # programa apenas as páginas diferentes
                 step = 1 if chip.has("byte_program") else chip.page
                 todo = []
                 for p in range(s0, s1, step):

@@ -15,8 +15,6 @@ class Backend(ABC):
     max_i2c_read = 32
     # False no simulador: não faz sentido dormir esperando o chip
     realtime = True
-    # suporta gravação de páginas em fila (sem consultar o status a cada página)
-    supports_turbo = False
 
     def __init__(self):
         self.i2c_khz = 100

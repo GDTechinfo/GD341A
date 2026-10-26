@@ -137,39 +137,3 @@ def i2c_read_packet(dev7: int, prefix: bytes, n: int) -> bytes:
         raise ValueError("pacote I2C grande demais")
     return bytes(pkt)
 
-
-def delay_packets(us: int) -> bytes:
-    """Pacotes UIO de espera feita pelo próprio CH341A (até 63 µs por sub-comando)."""
-    out = bytearray()
-    while us > 0:
-        cmds = []
-        while us > 0 and len(cmds) < PACKET - 2:
-            step = min(63, us)
-            cmds.append(UIO_STM_US | step)
-            us -= step
-        out += uio_packet(*cmds).ljust(PACKET, b"\x00")
-    return bytes(out)
-
-
-def turbo_program_writes(pages, op: int, addr_len: int, delay_us: int):
-    """Sequência de escritas USB para gravar páginas em fila.
-
-    Para cada página: WREN, PP (opcode + endereço + dados), CS alto e uma espera
-    feita pelo CH341A. Cada item retornado deve ir numa chamada de escrita USB
-    separada: assim todo pacote SPI curto termina uma transferência e nunca se
-    junta ao comando seguinte. Retorna (lista_de_escritas, bytes_esperados_de_volta).
-    """
-    pad = lambda pkt: pkt.ljust(PACKET, b"\x00")
-    writes = []
-    expect = 0
-    prefix = b""
-    for addr, data in pages:
-        writes.append(prefix + pad(cs_assert()) + spi_packets(b"\x06"))
-        expect += 1
-        cmd = bytes([op]) + addr.to_bytes(addr_len, "big") + bytes(data)
-        writes.append(pad(cs_release()) + pad(cs_assert()) + spi_packets(cmd))
-        expect += len(cmd)
-        prefix = pad(cs_release()) + delay_packets(delay_us)
-    if prefix:
-        writes.append(prefix)
-    return writes, expect

@@ -1,4 +1,4 @@
-"""Testes das ferramentas: saúde do dump, EDID, histórico, Intel, transplante, turbo, benchmark."""
+"""Testes das ferramentas: saúde do dump, EDID, histórico, Intel, transplante, benchmark."""
 
 import os
 import random
@@ -117,10 +117,45 @@ class IntelTests(unittest.TestCase):
         img = make_image(2)
         cap = bytes.fromhex("8BA63C4A2377FB48803D578CC1FEC44D") + (0x800).to_bytes(4, "little") \
             + bytes(0x800 - 20) + img
-        self.assertEqual(intel.capsule_info(cap), ("AMI Aptio Capsule", 0x800))
+        info = intel.capsule_info(cap)
+        self.assertEqual((info.name, info.offset), ("AMI Aptio Capsule", 0x800))
         out, why = intel.strip_capsule(cap, len(img))
         self.assertEqual(out, img)
         self.assertIsNone(intel.strip_capsule(img, len(img)))
+
+    def test_plan_capsule_and_describe(self):
+        img = make_image(1)
+        cap = bytes.fromhex("8BA63C4A2377FB48803D578CC1FEC44D") + (0x800).to_bytes(4, "little") \
+            + bytes(0x800 - 20) + img
+        off, size, why = intel.plan_capsule(cap, None)
+        self.assertEqual((off, size), (0x800, len(img)))
+        self.assertEqual(intel.plan_capsule(cap, len(img))[:2], (0x800, len(img)))
+        self.assertIsNone(intel.plan_capsule(cap, len(img) // 2))
+        self.assertIn("o tamanho escolhido", intel.explain_capsule(cap, len(img) // 2, "o tamanho escolhido"))
+        ok, desc = intel.describe_image(img)
+        self.assertTrue(ok)
+        self.assertIn("Descritor Intel", desc)
+        self.assertFalse(intel.describe_image(bytes(range(256)) * 16)[0])
+
+    def test_capsule_ami_rom_offset_signature_and_amd(self):
+        img = make_image(3)
+        def cap(guid, body, sig=b""):
+            h = bytearray(0x800)
+            h[:16] = bytes.fromhex(guid)
+            h[16:20] = (0x1C).to_bytes(4, "little")          # HeaderSize = 28 (como na ASUS)
+            h[0x1C:0x1E] = (0x800).to_bytes(2, "little")     # RomImageOffset
+            h[24:28] = (0x800 + len(body) + len(sig)).to_bytes(4, "little")
+            return bytes(h) + body + sig
+        ami, signed = "8BA63C4A2377FB48803D578CC1FEC44D", "90BBEE140A89DB43AED15D3C4588A418"
+        self.assertEqual(intel.strip_capsule(cap(ami, img), len(img))[0], img)
+        self.assertEqual(intel.strip_capsule(cap(signed, img, b"S" * 2048), len(img))[0], img)
+        self.assertEqual(intel.strip_capsule(cap(signed, img, b"S" * 2048), None)[0], img)
+        amd = bytearray(bytes(range(256)) * (len(img) // 256))
+        amd[0x20000:0x20004] = b"\xAA\x55\xAA\x55"
+        self.assertEqual(intel.strip_capsule(cap(ami, bytes(amd)), len(amd))[0], bytes(amd))
+        # chip selecionado com tamanho errado: não remove e explica
+        self.assertIsNone(intel.strip_capsule(cap(ami, img), len(img) // 2))
+        self.assertIn("memória selecionada", intel.explain_capsule(cap(ami, img), len(img) // 2))
 
     def test_identify(self):
         idt = identify.identify(make_image(1))
@@ -147,31 +182,6 @@ class TransplantTests(unittest.TestCase):
         self.assertFalse(items[0].available)
 
 
-class TurboTests(unittest.TestCase):
-    def test_turbo_fast_chip(self):
-        m = SpiFlashModel(0xEF4014, 1 << 20)
-        f = flash_for(m)
-        f.turbo = True
-        stats, vr = f.write(FW[:300000], smart=False)
-        self.assertTrue(vr.ok)
-        self.assertEqual(f.turbo_retries, 0)
-        self.assertEqual(m.ignored_while_busy, 0)
-
-    def test_turbo_slow_chip_recovers(self):
-        m = SpiFlashModel(0xEF4014, 1 << 20)
-        m.t_page_us = 3000                       # chip lento: a espera padrão não basta
-        f = flash_for(m)
-        f.turbo = True
-        stats, vr = f.write(FW[:200000], smart=False)
-        self.assertTrue(vr.ok)
-        self.assertGreater(f.turbo_retries, 0)
-        self.assertGreater(f.turbo_delay_us, 1000)
-
-    def test_turbo_ignored_on_dll(self):
-        from ch341studio.backends.dll_backend import DllBackend
-        self.assertFalse(DllBackend.supports_turbo)
-
-
 class BenchmarkTests(unittest.TestCase):
     def test_restores_area(self):
         m = SpiFlashModel(0xEF4014, 1 << 20, fill=FW)
@@ -179,7 +189,6 @@ class BenchmarkTests(unittest.TestCase):
         res = benchmark.run(f, include_write=True)
         self.assertEqual(bytes(m.mem), FW)
         self.assertGreater(res.write_kibs, 0)
-        self.assertGreater(res.turbo_kibs, 0)
 
 
 class I18nTests(unittest.TestCase):
